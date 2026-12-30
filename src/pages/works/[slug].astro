@@ -1,7 +1,8 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { projects as fallbackProjects } from '../../data/content';
-import { getProjects, urlFor } from '../../lib/sanity';
+import { getProjects, getProtectedCaseStudy, urlFor } from '../../lib/sanity';
+import { grantAccess, hasAccess, isAccessConfigured, isCorrectPassword } from '../../lib/caseStudyAccess';
 
 export const prerender = false;
 
@@ -33,6 +34,13 @@ type PortableBlock = {
   text?: string;
   items?: Array<{ label?: string; value?: string }>;
   images?: Array<Record<string, any>>;
+  mediaType?: string;
+  image?: { asset?: unknown };
+  videoUrl?: string;
+  caption?: string;
+  leftHeading?: string;
+  rightHeading?: string;
+  rows?: Array<{ left?: string; right?: string }>;
 };
 
 type BodyRenderItem =
@@ -151,6 +159,7 @@ const projects = sanityProjects.length
       bodyBlocks: (project.body || []) as PortableBlock[],
       impact: project.impact ?? [],
       isPrivate: Boolean(project.isPrivate),
+      isProtected: Boolean(project.isProtected),
       tldr: project.tldr || '',
     }))
   : fallbackProjects.map((project) => ({
@@ -160,6 +169,8 @@ const projects = sanityProjects.length
       bodyBlocks: [] as PortableBlock[],
       impact: project.impact ?? [],
       isPrivate: Boolean(project.isPrivate),
+      isProtected: false,
+      _id: '',
       tldr: '',
     }));
 
@@ -168,17 +179,45 @@ const project = projects.find((item) => item.slug === slug);
 
 if (!project) return Astro.redirect('/works');
 
+// Protected projects: the public entry stays public, the case study needs the password.
+let wrongPassword = false;
+let caseStudy: Awaited<ReturnType<typeof getProtectedCaseStudy>> = null;
+
+if (project.isProtected) {
+  Astro.response.headers.set('Cache-Control', 'private, no-store');
+  Astro.response.headers.set('X-Robots-Tag', 'noindex');
+
+  if (Astro.request.method === 'POST') {
+    const form = await Astro.request.formData().catch(() => null);
+    if (isCorrectPassword(form?.get('password'))) {
+      grantAccess(Astro.cookies);
+      return Astro.redirect(Astro.url.pathname, 303);
+    }
+    wrongPassword = true;
+    Astro.response.status = 401;
+  } else if (hasAccess(Astro.cookies)) {
+    caseStudy = await getProtectedCaseStudy(project._id);
+  }
+}
+
+const isLocked = project.isProtected && !caseStudy;
+const canUnlock = isAccessConfigured() && !hasAccess(Astro.cookies);
+const pageTitle = caseStudy?.title || project.title;
+
 const summaryParagraphs = splitParagraphs(project.tldr);
 const overviewParagraphs = splitParagraphs(project.overview);
-const bodyItems = buildBodyItems(project.bodyBlocks);
+const bodyItems = buildBodyItems((caseStudy?.body as PortableBlock[] | undefined) || project.bodyBlocks);
 const hasTldr = summaryParagraphs.length > 0;
 ---
 
-<BaseLayout title={project.title} description={project.tldr || project.overview || project.title}>
+<BaseLayout title={pageTitle} description={project.tldr || project.overview || project.title}>
   <article class="work-article">
     <section class="work-hero">
       <div class="hero-copy">
-        <h1>{project.title}</h1>
+        <div class="hero-heading">
+          <h1>{pageTitle}</h1>
+          {caseStudy?.subtitle && <p>{caseStudy.subtitle}</p>}
+        </div>
 
         <div class="hero-meta">
           {project.year && (
@@ -210,7 +249,7 @@ const hasTldr = summaryParagraphs.length > 0;
         </div>
       </div>
 
-      {project.coverImageUrl ? (
+      {isLocked ? null : project.coverImageUrl ? (
         <img class="hero-media" src={project.coverImageUrl} alt={project.coverImageAlt} loading="eager" />
       ) : (
         <div class="hero-media placeholder" aria-hidden="true"></div>
@@ -231,7 +270,7 @@ const hasTldr = summaryParagraphs.length > 0;
       )}
 
       <div class:list={["article-body", "detail-copy", { "is-centered": !hasTldr }]}>
-        {project.teamMembers.length > 0 && (
+        {!isLocked && project.teamMembers.length > 0 && (
           <section class="content-section">
             <h2>Teams</h2>
             <ul class="article-list">
@@ -328,8 +367,77 @@ const hasTldr = summaryParagraphs.length > 0;
             );
           }
 
+          if (block._type === 'mediaFigure') {
+            const isVideo = block.mediaType === 'video';
+            const imageUrl = !isVideo && block.image?.asset ? urlFor(block.image)?.width(1600).quality(84).url() : null;
+
+            return (
+              <figure class="media-figure">
+                {isVideo && block.videoUrl ? (
+                  <video src={block.videoUrl} aria-label={block.alt} autoplay muted loop playsinline controls preload="metadata" />
+                ) : imageUrl ? (
+                  <img src={imageUrl} alt={block.alt || ''} loading="lazy" />
+                ) : (
+                  <div class="media-placeholder">
+                    <span class="meta-label">{isVideo ? 'Video to come' : 'Image to come'}</span>
+                    <span class="meta-value">{block.title}</span>
+                  </div>
+                )}
+                {block.caption && <figcaption>{block.caption}</figcaption>}
+              </figure>
+            );
+          }
+
+          if (block._type === 'comparisonTable' && Array.isArray(block.rows)) {
+            return (
+              <table class="comparison-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{block.leftHeading}</th>
+                    <th scope="col">{block.rightHeading}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row) => (
+                    <tr>
+                      <td>{row.left}</td>
+                      <td>{row.right}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          }
+
           return null;
         })}
+
+        {isLocked && (
+          <section class="unlock" id="unlock">
+            {canUnlock ? (
+              <form method="post" class="unlock-form">
+                <p>The full case study is private. If I sent you the password, it goes here.</p>
+                <label class="meta-label" for="case-study-password">Password</label>
+                <div class="unlock-row">
+                  <input
+                    id="case-study-password"
+                    name="password"
+                    type="password"
+                    autocomplete="current-password"
+                    required
+                    aria-invalid={wrongPassword ? 'true' : undefined}
+                    aria-describedby={wrongPassword ? 'unlock-error' : undefined}
+                    autofocus={wrongPassword}
+                  />
+                  <button type="submit">Open</button>
+                </div>
+                {wrongPassword && <p id="unlock-error" role="alert">That password didn’t work. Mind trying again?</p>}
+              </form>
+            ) : (
+              <p>The full case study is private, and it isn’t ready to open yet.</p>
+            )}
+          </section>
+        )}
 
       </div>
     </section>
@@ -339,6 +447,7 @@ const hasTldr = summaryParagraphs.length > 0;
 <style>
   .work-article {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
 
@@ -363,6 +472,11 @@ const hasTldr = summaryParagraphs.length > 0;
   .hero-copy h1 {
     font-size: 32px;
     line-height: 40px;
+  }
+
+  .hero-heading {
+    display: grid;
+    gap: 8px;
   }
 
   .hero-meta {
@@ -461,6 +575,7 @@ const hasTldr = summaryParagraphs.length > 0;
   .article-body {
     grid-column: 5 / span 8;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     padding: 24px 0;
   }
@@ -513,6 +628,120 @@ const hasTldr = summaryParagraphs.length > 0;
     width: 100%;
     max-width: 1112px;
     object-fit: cover;
+  }
+
+  .media-figure {
+    display: grid;
+    gap: 12px;
+    max-width: 827px;
+    margin: 0;
+  }
+
+  .media-figure img,
+  .media-figure video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .media-placeholder {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 8px;
+    aspect-ratio: 16 / 9;
+    padding: 24px;
+    border: 1px dashed var(--line-strong);
+    text-align: center;
+  }
+
+  .media-figure figcaption {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 18px;
+  }
+
+  .comparison-table {
+    width: 100%;
+    max-width: 827px;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .comparison-table th,
+  .comparison-table td {
+    padding: 12px 24px 12px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .comparison-table th {
+    border-bottom-color: var(--text);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 400;
+  }
+
+  .comparison-table td {
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .comparison-table th:last-child,
+  .comparison-table td:last-child {
+    padding-right: 0;
+  }
+
+  .unlock {
+    max-width: 827px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+  }
+
+  .unlock-form {
+    display: grid;
+    gap: 8px;
+  }
+
+  .unlock-form .meta-label {
+    margin-top: 16px;
+  }
+
+  .unlock-row {
+    display: flex;
+    gap: 8px;
+    max-width: 402px;
+  }
+
+  .unlock-row input,
+  .unlock-row button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+  }
+
+  .unlock-row input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .unlock-row button {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--page-bg);
+    cursor: pointer;
+  }
+
+  .unlock-row :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
   }
 
   .quote-block {

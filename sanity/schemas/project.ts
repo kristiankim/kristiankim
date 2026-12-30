@@ -23,7 +23,13 @@ export const project = defineType({
     defineField({ name: 'overview', title: 'Overview', type: 'text', rows: 4 }),
     defineField({ name: 'body', title: 'Case study', type: 'array', of: [{ type: 'block' }, { type: 'image' }, { type: 'quoteBlock' }, { type: 'calloutBlock' }, { type: 'metricsBlock' }, { type: 'galleryBlock' }] }),
     defineField({ name: 'impact', title: 'Outcome / impact metrics', type: 'array', of: [{ type: 'string' }] }),
-    defineField({ name: 'isPrivate', title: 'Private', type: 'boolean', initialValue: false }),
-    defineField({ name: 'password', title: 'Password (future lock)', type: 'string', hidden: ({ parent }) => !parent?.isPrivate }),
+    defineField({ name: 'isPrivate', title: 'Private', description: 'Shows a "Private" label. It does not lock the page.', type: 'boolean', initialValue: false }),
+    defineField({
+      name: 'isProtected',
+      title: 'Password protected',
+      description: 'Everything on this page of the Studio stays public. Write the private part under "Protected case studies". The password itself is set in Vercel.',
+      type: 'boolean',
+      initialValue: false,
+    }),
   ],
 });

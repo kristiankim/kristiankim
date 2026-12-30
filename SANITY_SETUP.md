@@ -66,4 +66,14 @@ Set same three vars in Vercel project settings.
 ## Notes
 
 - Private projects are supported via `isPrivate` boolean and displayed with a "Private" badge in Works index.
-- Password field is scaffolded for future lock-screen behavior.
+- `isPrivate` is only a label. Use **Password protected** to lock a case study (below).
+
+## Password-protected case studies
+
+The dataset is public, so the private text lives in a separate document whose ID is `private.<project id>`. Sanity only returns IDs with a dot to requests that carry a token.
+
+1. In Vercel, add `CASE_STUDY_PASSWORD` (use a long passphrase; there is no attempt limit) and `SANITY_READ_TOKEN` (a Viewer token from sanity.io/manage → API → Tokens). Mark both sensitive, then redeploy. If either is missing, the case study stays locked.
+2. In Studio, turn on **Password protected** for the project and publish it. Everything in the project entry itself stays public.
+3. Write the private part under **Protected case studies**, then publish it. Don't create these documents any other way, or they may get an ID anyone can read.
+
+Visitors stay signed in for 14 days. Changing the password signs everyone out. One password opens every protected case study. Uploaded images and videos can be opened by anyone who has their direct link.
