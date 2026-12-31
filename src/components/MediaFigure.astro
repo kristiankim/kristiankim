@@ -1,0 +1,76 @@
+---
+import { urlFor } from '../lib/sanity';
+
+interface Props {
+  figure: {
+    mediaType?: string;
+    title?: string;
+    image?: { asset?: unknown };
+    videoUrl?: string;
+    caption?: string;
+    alt?: string;
+  };
+}
+
+const { figure } = Astro.props;
+const isVideo = figure.mediaType === 'video';
+const image = !isVideo && figure.image?.asset ? figure.image : null;
+const imageUrl = image && urlFor(image)?.width(1600).quality(84).url();
+const largeUrl = image && urlFor(image)?.width(3200).fit('max').quality(90).url();
+---
+
+<figure class="media-figure">
+  {isVideo && figure.videoUrl ? (
+    <video src={figure.videoUrl} aria-label={figure.alt} autoplay muted loop playsinline controls preload="metadata" />
+  ) : imageUrl ? (
+    <a class="enlarge" href={largeUrl} data-enlarge aria-haspopup="dialog"><img src={imageUrl} alt={figure.alt || ''} loading="lazy" /></a>
+  ) : (
+    <div class="media-placeholder">
+      <span class="placeholder-label">{isVideo ? 'Video to come' : 'Image to come'}</span>
+      <span>{figure.title}</span>
+    </div>
+  )}
+  {figure.caption && <figcaption>{figure.caption}</figcaption>}
+</figure>
+
+<style>
+  .media-figure {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 12px;
+    max-width: 827px;
+    margin: 0;
+  }
+
+  .media-figure img,
+  .media-figure video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .media-placeholder {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 8px;
+    aspect-ratio: 16 / 9;
+    padding: 24px;
+    border: 1px dashed var(--line-strong);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .placeholder-label {
+    color: var(--muted);
+  }
+
+  .media-figure figcaption {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 18px;
+  }
+</style>

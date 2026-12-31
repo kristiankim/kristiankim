@@ -1,0 +1,183 @@
+---
+// Opens any `a[data-enlarge]` on the page in a larger view. Without JavaScript the link opens the image itself.
+---
+
+<image-lightbox>
+  <dialog data-lenis-prevent aria-label="Larger image">
+    <button class="close" type="button">Close <span aria-hidden="true">×</span></button>
+    <button class="zoom" type="button" aria-pressed="false"><img alt="" /></button>
+  </dialog>
+</image-lightbox>
+
+<script>
+  const ZOOMED_WIDTH = 1600;
+
+  class ImageLightbox extends HTMLElement {
+    connectedCallback() {
+      const dialog = this.querySelector('dialog')!;
+      const zoom = this.querySelector<HTMLButtonElement>('.zoom')!;
+      const image = zoom.querySelector('img')!;
+      let trigger: HTMLAnchorElement | null = null;
+      let previousOverflow = '';
+
+      const setZoom = (zoomed: boolean) => {
+        dialog.classList.toggle('is-zoomed', zoomed);
+        zoom.setAttribute('aria-pressed', String(zoomed));
+        image.style.width = zoomed ? `${Math.min(image.naturalWidth, ZOOMED_WIDTH)}px` : '';
+      };
+
+      // Only offer zoom when it would make the image noticeably bigger.
+      const updateZoomable = () => {
+        if (dialog.classList.contains('is-zoomed')) return;
+        const canZoom = Math.min(image.naturalWidth, ZOOMED_WIDTH) > image.clientWidth * 1.15;
+        zoom.toggleAttribute('data-can-zoom', canZoom);
+      };
+
+      document.querySelectorAll<HTMLAnchorElement>('a[data-enlarge]').forEach((link) => {
+        link.addEventListener('click', (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          trigger = link;
+          const thumbnail = link.querySelector('img')!;
+          setZoom(false);
+          image.alt = thumbnail.alt;
+          // Show the copy that has already loaded until the larger one is ready.
+          image.src = thumbnail.currentSrc || thumbnail.src;
+          const large = new Image();
+          large.onload = () => {
+            if (trigger !== link || !dialog.open) return;
+            image.src = large.src;
+            image.decode().catch(() => {}).then(updateZoomable);
+          };
+          large.src = link.href;
+          previousOverflow = document.documentElement.style.overflow;
+          document.documentElement.style.overflow = 'hidden';
+          dialog.showModal();
+          updateZoomable();
+        });
+      });
+
+      zoom.addEventListener('click', (event) => {
+        const zoomed = dialog.classList.contains('is-zoomed');
+        if (!zoomed && !zoom.hasAttribute('data-can-zoom')) return;
+        const before = image.getBoundingClientRect();
+        // Keyboard clicks have no position, so zoom into the middle.
+        const x = event.detail ? (event.clientX - before.left) / before.width : 0.5;
+        const y = event.detail ? (event.clientY - before.top) / before.height : 0.5;
+        setZoom(!zoomed);
+        if (zoomed) return updateZoomable();
+        const after = image.getBoundingClientRect();
+        dialog.scrollBy({
+          left: after.left + after.width * x - dialog.clientWidth / 2,
+          top: after.top + after.height * y - dialog.clientHeight / 2,
+          behavior: 'instant',
+        });
+      });
+
+      window.addEventListener('resize', updateZoomable);
+      this.querySelector('.close')!.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+      dialog.addEventListener('close', () => {
+        setZoom(false);
+        image.removeAttribute('src');
+        document.documentElement.style.overflow = previousOverflow;
+        trigger?.focus({ preventScroll: true });
+        trigger = null;
+      });
+    }
+  }
+
+  if (!customElements.get('image-lightbox')) customElements.define('image-lightbox', ImageLightbox);
+</script>
+
+<style>
+  dialog {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 80px 24px 32px;
+    border: 0;
+    background: var(--page-bg);
+    color: var(--text);
+    overflow: auto;
+  }
+
+  dialog[open] {
+    display: flex;
+    align-items: safe center;
+    justify-content: safe center;
+  }
+
+  .close {
+    position: fixed;
+    z-index: 1;
+    top: 20px;
+    right: 24px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    background: var(--page-bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .close span {
+    margin-left: 12px;
+    font-size: 20px;
+  }
+
+  .zoom {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: default;
+  }
+
+  .zoom[data-can-zoom] {
+    cursor: zoom-in;
+  }
+
+  .zoom img {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 112px);
+  }
+
+  .is-zoomed .zoom {
+    flex-shrink: 0;
+    cursor: zoom-out;
+  }
+
+  .is-zoomed .zoom img {
+    max-width: none;
+    max-height: none;
+  }
+
+  .zoom:focus-visible,
+  .close:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 4px;
+  }
+
+  @media (max-width: 680px) {
+    dialog {
+      padding: 80px 16px 28px;
+    }
+
+    .close {
+      right: 16px;
+    }
+  }
+</style>
